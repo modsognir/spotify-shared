@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared Songs</title>
+<style>
+  :root {
+    --bg: #121212;
+    --panel: #1e1e1e;
+    --panel-2: #282828;
+    --text: #ffffff;
+    --muted: #a7a7a7;
+    --green: #1db954;
+    --red: #e91429;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: 24px;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 4px; }
+  .sub { color: var(--muted); margin-bottom: 24px; }
+  .panel {
+    background: var(--panel);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .panel h2 { font-size: 1.05rem; margin-bottom: 12px; }
+  code {
+    background: var(--panel-2);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.85em;
+    color: var(--text);
+    user-select: all;
+  }
+  button {
+    background: var(--green);
+    color: #000;
+    border: none;
+    border-radius: 500px;
+    padding: 10px 22px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(1.1); }
+  button.ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid #3e3e3e;
+    font-weight: 500;
+  }
+  button.ghost:hover { color: var(--text); border-color: var(--muted); filter: none; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 640px) { .slots { grid-template-columns: 1fr; } }
+  .slot {
+    background: var(--panel);
+    border-radius: var(--radius);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 150px;
+  }
+  .slot .who { display: flex; align-items: center; gap: 12px; }
+  .slot .who img {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--panel-2);
+  }
+  .slot .who .avatar-fallback {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    background: var(--panel-2);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 1.2rem; color: var(--muted);
+  }
+  .slot .name { font-weight: 700; }
+  .slot .status { color: var(--muted); font-size: 0.9rem; }
+  .slot .error { color: var(--red); font-size: 0.9rem; }
+  .results-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .results-head .stats { color: var(--muted); font-size: 0.9rem; }
+  .track {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: inherit;
+  }
+  .track:hover { background: var(--panel-2); }
+  .track img {
+    width: 48px; height: 48px;
+    border-radius: 4px;
+    object-fit: cover;
+    background: var(--panel-2);
+    flex-shrink: 0;
+  }
+  .track .meta { min-width: 0; flex: 1; }
+  .track .t-name {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .track .t-artists {
+    color: var(--muted);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .badge {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    color: var(--muted);
+    border: 1px solid #3e3e3e;
+    border-radius: 4px;
+    padding: 2px 6px;
+  }
+  .hidden { display: none; }
+  .footer { color: var(--muted); font-size: 0.8rem; margin-top: 24px; text-align: center; }
+  .footer button { padding: 6px 14px; font-size: 0.8rem; }
+</style>
+</head>
+<body>
+
+<h1>Shared Songs</h1>
+<p class="sub">Log in as two Spotify users and see which liked songs you have in common.</p>
+
+<div class="slots">
+  <div class="slot" id="slot-1"></div>
+  <div class="slot" id="slot-2"></div>
+</div>
+
+<section id="results" class="panel hidden">
+  <div class="results-head">
+    <h2 id="results-title">Shared songs</h2>
+    <span class="stats" id="results-stats"></span>
+  </div>
+  <div id="results-list"></div>
+</section>
+
+<p class="footer">
+  All data stays in this browser tab's local storage. Nothing is sent anywhere except to Spotify.<br>
+  Redirect URI for the Spotify dashboard: <code id="redirect-uri"></code><br>
+  <button class="ghost" id="reset-all">Reset everything</button>
+</p>
+
+<script>
+'use strict';
+
+const CLIENT_ID = '7b28c75af3004a42b9350871ecac4af6';
+const AUTH_URL = 'https://accounts.spotify.com/authorize';
+const TOKEN_URL = 'https://accounts.spotify.com/api/token';
+const API = 'https://api.spotify.com/v1';
+const SCOPES = 'user-library-read';
+const REDIRECT_URI = location.origin + location.pathname;
+const MAX_TRACKS = 10000;
+const LS_PREFIX = 'ssf.';
+
+document.getElementById('redirect-uri').textContent = REDIRECT_URI;
+
+// ---------- storage helpers ----------
+
+const store = {
+  get(key) {
+    const raw = localStorage.getItem(LS_PREFIX + key);
+    if (raw === null) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  },
+  set(key, value) { localStorage.setItem(LS_PREFIX + key, JSON.stringify(value)); },
+  remove(key) { localStorage.removeItem(LS_PREFIX + key); },
+};
+
+function getClientId() { return CLIENT_ID; }
+
+// ---------- PKCE ----------
+
+function randomString(length) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const values = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(values, v => chars[v % chars.length]).join('');
+}
+
+async function sha256base64url(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function beginLogin(slot) {
+  const verifier = randomString(64);
+  const state = `${slot}:${randomString(16)}`;
+  sessionStorage.setItem('ssf.pkce.' + state, verifier);
+
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: getClientId(),
+    scope: SCOPES,
+    redirect_uri: REDIRECT_URI,
+    state,
+    code_challenge_method: 'S256',
+    code_challenge: await sha256base64url(verifier),
+    show_dialog: 'true', // force the account picker so user 2 isn't auto-logged-in as user 1
+  });
+  location.assign(AUTH_URL + '?' + params);
+}
+
+async function exchangeCode(code, state) {
+  const verifier = sessionStorage.getItem('ssf.pkce.' + state);
+  sessionStorage.removeItem('ssf.pkce.' + state);
+  if (!verifier) throw new Error('Login session expired — please try again.');
+
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: REDIRECT_URI,
+      client_id: getClientId(),
+      code_verifier: verifier,
+    }),
+  });
+  if (!res.ok) throw new Error('Token exchange failed (' + res.status + ')');
+  const data = await res.json();
+  return {
+    access: data.access_token,
+    refresh: data.refresh_token,
+    expiresAt: Date.now() + (data.expires_in - 60) * 1000,
+  };
+}
+
+async function refreshTokens(tokens) {
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh,
+      client_id: getClientId(),
+    }),
+  });
+  if (!res.ok) throw new Error('Session expired — please log in again.');
+  const data = await res.json();
+  return {
+    access: data.access_token,
+    refresh: data.refresh_token || tokens.refresh,
+    expiresAt: Date.now() + (data.expires_in - 60) * 1000,
+  };
+}
+
+// ---------- Spotify API ----------
+
+async function apiGet(url, slotData) {
+  if (Date.now() >= slotData.tokens.expiresAt) {
+    slotData.tokens = await refreshTokens(slotData.tokens);
+    store.set('slot' + slotData.slot, slotData);
+  }
+  const res = await fetch(url, {
+    headers: { Authorization: 'Bearer ' + slotData.tokens.access },
+  });
+  if (res.status === 429) {
+    const wait = (parseInt(res.headers.get('Retry-After'), 10) || 2) * 1000;
+    await new Promise(r => setTimeout(r, wait));
+    return apiGet(url, slotData);
+  }
+  if (res.status === 403) {
+    throw new Error('Spotify said 403 Forbidden — is this account added under User Management in your app dashboard?');
+  }
+  if (!res.ok) throw new Error('Spotify API error ' + res.status);
+  return res.json();
+}
+
+async function fetchProfile(slotData) {
+  const me = await apiGet(API + '/me', slotData);
+  return {
+    id: me.id,
+    name: me.display_name || me.id,
+    image: (me.images && me.images[0] && me.images[0].url) || null,
+  };
+}
+
+async function fetchLikedTracks(slotData, onProgress) {
+  const tracks = [];
+  let url = API + '/me/tracks?limit=50';
+  while (url && tracks.length < MAX_TRACKS) {
+    const page = await apiGet(url, slotData);
+    const items = page.items || [];
+    for (const entry of items) {
+      // Feb 2026 API renamed items[].track to items[].item on some endpoints; accept either.
+      const t = entry.track || entry.item;
+      if (!t || !t.id) continue;
+      tracks.push({
+        id: t.id,
+        name: t.name,
+        artists: (t.artists || []).map(a => a.name),
+        album: t.album ? t.album.name : '',
+        image: t.album && t.album.images && t.album.images.length
+          ? t.album.images[t.album.images.length - 1].url  // smallest image
+          : null,
+      });
+    }
+    onProgress(tracks.length, page.total);
+    url = page.next;
+  }
+  return tracks;
+}
+
+// ---------- comparison ----------
+
+function signature(track) {
+  const norm = s => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return norm(track.name) + '|' + track.artists.map(norm).sort().join(',');
+}
+
+function computeShared(tracksA, tracksB) {
+  const byIdB = new Map(tracksB.map(t => [t.id, t]));
+  const bySigB = new Map(tracksB.map(t => [signature(t), t]));
+  const shared = [];
+  const seenSigs = new Set();
+  for (const a of tracksA) {
+    const sig = signature(a);
+    if (seenSigs.has(sig)) continue;
+    if (byIdB.has(a.id)) {
+      seenSigs.add(sig);
+      shared.push({ track: a, exact: true });
+    } else if (bySigB.has(sig)) {
+      seenSigs.add(sig);
+      shared.push({ track: a, exact: false }); // same song, different release
+    }
+  }
+  shared.sort((a, b) =>
+    (a.track.artists[0] || '').localeCompare(b.track.artists[0] || '') ||
+    a.track.name.localeCompare(b.track.name));
+  return shared;
+}
+
+// ---------- rendering ----------
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children);
+  return node;
+}
+
+function renderSlot(slot) {
+  const container = document.getElementById('slot-' + slot);
+  container.replaceChildren();
+  const data = store.get('slot' + slot);
+
+  container.append(el('h2', { text: 'User ' + slot }));
+
+  if (!data || !data.profile) {
+    const btn = el('button', { text: 'Log in with Spotify' });
+    btn.addEventListener('click', () => beginLogin(slot));
+    container.append(
+      el('div', { class: 'status', text: 'Not connected.' }),
+      el('div', {}, btn),
+    );
+    const err = transientErrors[slot];
+    if (err) container.append(el('div', { class: 'error', text: err }));
+    return;
+  }
+
+  const who = el('div', { class: 'who' });
+  who.append(data.profile.image
+    ? el('img', { src: data.profile.image, alt: '' })
+    : el('div', { class: 'avatar-fallback', text: data.profile.name.charAt(0).toUpperCase() }));
+  who.append(el('div', {},
+    el('div', { class: 'name', text: data.profile.name }),
+    el('div', { class: 'status', text: data.tracks ? data.tracks.length + ' liked songs' : '' }),
+  ));
+  container.append(who);
+
+  if (!data.tracks) {
+    container.append(el('div', { class: 'status', id: 'progress-' + slot, text: 'Loading liked songs…' }));
+  } else {
+    const out = el('button', { class: 'ghost', text: 'Log out' });
+    out.addEventListener('click', () => { store.remove('slot' + slot); renderSlot(slot); renderResults(); });
+    container.append(el('div', {}, out));
+  }
+  const err = transientErrors[slot];
+  if (err) container.append(el('div', { class: 'error', text: err }));
+}
+
+function renderResults() {
+  const a = store.get('slot1');
+  const b = store.get('slot2');
+  const section = document.getElementById('results');
+  if (!a || !a.tracks || !b || !b.tracks) {
+    section.classList.add('hidden');
+    return;
+  }
+  section.classList.remove('hidden');
+
+  const shared = computeShared(a.tracks, b.tracks);
+  const smaller = Math.min(a.tracks.length, b.tracks.length) || 1;
+  const pct = Math.round((shared.length / smaller) * 100);
+
+  document.getElementById('results-title').textContent =
+    shared.length + ' shared song' + (shared.length === 1 ? '' : 's');
+  document.getElementById('results-stats').textContent =
+    `${a.profile.name}: ${a.tracks.length} · ${b.profile.name}: ${b.tracks.length} · overlap ${pct}% of the smaller library`;
+
+  const list = document.getElementById('results-list');
+  list.replaceChildren();
+  if (!shared.length) {
+    list.append(el('div', { class: 'status', text: 'No liked songs in common. Opposites attract?' }));
+    return;
+  }
+  for (const { track, exact } of shared) {
+    const row = el('a', {
+      class: 'track',
+      href: 'https://open.spotify.com/track/' + track.id,
+      target: '_blank',
+      rel: 'noopener',
+    });
+    row.append(track.image ? el('img', { src: track.image, alt: '', loading: 'lazy' }) : el('img', { alt: '' }));
+    row.append(el('div', { class: 'meta' },
+      el('div', { class: 't-name', text: track.name }),
+      el('div', { class: 't-artists', text: track.artists.join(', ') + (track.album ? ' — ' + track.album : '') }),
+    ));
+    if (!exact) row.append(el('span', { class: 'badge', text: 'different release' }));
+    list.append(row);
+  }
+}
+
+// ---------- boot ----------
+
+const transientErrors = { 1: null, 2: null };
+
+document.getElementById('reset-all').addEventListener('click', () => {
+  if (!confirm('Clear the saved Client ID, logins, and cached songs?')) return;
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(LS_PREFIX)) localStorage.removeItem(key);
+  }
+  location.reload();
+});
+
+async function loadSlotData(slot, tokens) {
+  const slotData = { slot, tokens, profile: null, tracks: null };
+  slotData.profile = await fetchProfile(slotData);
+  store.set('slot' + slot, slotData);
+  renderSlot(slot);
+
+  const tracks = await fetchLikedTracks(slotData, (n, total) => {
+    const node = document.getElementById('progress-' + slot);
+    if (node) node.textContent = `Loading liked songs… ${n}${total ? ' / ' + total : ''}`;
+  });
+  slotData.tracks = tracks;
+  store.set('slot' + slot, slotData);
+  renderSlot(slot);
+  renderResults();
+}
+
+async function handleRedirect() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('code') && !params.has('error')) return;
+  const state = params.get('state') || '';
+  const slot = state.startsWith('2:') ? 2 : 1;
+  history.replaceState({}, '', REDIRECT_URI); // clean the URL immediately
+
+  if (params.has('error')) {
+    transientErrors[slot] = 'Login failed: ' + params.get('error');
+    return;
+  }
+  try {
+    const tokens = await exchangeCode(params.get('code'), state);
+    await loadSlotData(slot, tokens);
+  } catch (e) {
+    store.remove('slot' + slot);
+    transientErrors[slot] = e.message;
+    renderSlot(slot);
+  }
+}
+
+(async function main() {
+  renderSlot(1);
+  renderSlot(2);
+  renderResults();
+  await handleRedirect();
+  renderSlot(1);
+  renderSlot(2);
+
+  // Resume any fetch that was interrupted by a page reload
+  for (const slot of [1, 2]) {
+    const data = store.get('slot' + slot);
+    if (data && data.profile && !data.tracks) {
+      try {
+        await loadSlotData(slot, data.tokens);
+      } catch (e) {
+        store.remove('slot' + slot);
+        transientErrors[slot] = e.message;
+        renderSlot(slot);
+      }
+    }
+  }
+})();
+</script>
+</body>
+</html>
